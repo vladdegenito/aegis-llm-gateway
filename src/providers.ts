@@ -14,14 +14,16 @@ export class WorkersAiProvider implements LlmProvider {
     private gatewayId?: string,
   ) {}
 
+  maxRetries = 2;
+
   async complete(messages: ChatMessage[]): Promise<LlmCompletion> {
     const options = this.gatewayId ? { gateway: { id: this.gatewayId } } : undefined;
-    // `as any` because the generated Ai types are model-specific unions; we read
-    // the documented text-generation fields defensively.
-    const res = (await (this.ai as any).run(this.model, { messages }, options)) as {
-      response?: string;
-      usage?: { prompt_tokens?: number; completion_tokens?: number };
-    };
+    // Retry transient upstream failures with exponential backoff before the caller
+    // falls back. `as any` because the generated Ai types are model-specific unions.
+    const res = (await withRetry(
+      () => (this.ai as any).run(this.model, { messages }, options),
+      this.maxRetries,
+    )) as { response?: string; usage?: { prompt_tokens?: number; completion_tokens?: number } };
     return {
       text: res.response ?? "",
       usage:
@@ -30,6 +32,24 @@ export class WorkersAiProvider implements LlmProvider {
           : undefined,
     };
   }
+}
+
+/** Retry a thunk up to `retries` extra times with exponential backoff (50ms, 100ms…). */
+export async function withRetry<T>(fn: () => Promise<T>, retries: number): Promise<T> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      if (attempt < retries) await sleep(50 * 2 ** attempt);
+    }
+  }
+  throw lastErr;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, ms));
 }
 
 /**

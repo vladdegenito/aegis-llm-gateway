@@ -5,6 +5,7 @@
 //   output guardrails → eval → audit log.
 
 import { decideBudget } from "./budget";
+import { getCached, putCached } from "./cache";
 import { costUsd, preflightCostUsd, reconcileUsage } from "./cost";
 import { latencyScore } from "./eval";
 import { inspect } from "./guardrails";
@@ -35,6 +36,9 @@ export interface ChatResult {
   eval: { overall: number; safety: number; latency: number } | null;
   budget: { used_usd: number; cap_usd: number };
   fallback_used: boolean;
+  cache_hit: boolean;
+  /** Seconds until the rate-limit window resets (only meaningful on 429). */
+  retry_after?: number;
 }
 
 interface GuardrailCheck {
@@ -61,7 +65,13 @@ export async function handleChat(
   // 1. Rate limit (KV, per-minute window).
   const rate = await checkRate(kv, tenant.id, tenant.ratePerMin, startedAt);
   if (!rate.allowed) {
-    return finalize(deps, tenant, { ...base, status: "rate_limited", httpStatus: 429 }, startedAt, []);
+    return finalize(
+      deps,
+      tenant,
+      { ...base, status: "rate_limited", httpStatus: 429, retry_after: rate.resetIn },
+      startedAt,
+      [],
+    );
   }
 
   // 2. Input guardrails — block prompt injection / leaked secrets before inference.
@@ -80,6 +90,27 @@ export async function handleChat(
       startedAt,
       inGuard.flags,
     );
+  }
+
+  // 2b. Exact-match cache — a hit skips inference entirely (free, near-instant).
+  const cached = await getCached(kv, provider.model, inGuard.redacted);
+  if (cached !== null) {
+    const latency = deps.now() - startedAt;
+    await store.logRequest({
+      id, ts: startedAt, tenant: tenant.id, model: provider.model,
+      tokensIn: 0, tokensOut: 0, costUsd: 0, latencyMs: latency, status: 200,
+      guardrailFlags: inGuard.flags, cacheHit: true, evalScore: 1,
+    });
+    return {
+      ...base,
+      status: "allowed",
+      response: cached,
+      latency_ms: latency,
+      guardrails: { passed: true, checks: toChecks(inGuard.flags), blocked_reason: null },
+      eval: { overall: 1, safety: 1, latency: 1 },
+      budget: { used_usd: await store.getTenantSpend(tenant.id), cap_usd: tenant.budgetUsd },
+      cache_hit: true,
+    };
   }
 
   // 3. Budget pre-charge — atomic, concurrency-safe hard cap.
@@ -132,6 +163,12 @@ export async function handleChat(
   const outGuard = inspect(text, "output");
   const checks = toChecks([...inGuard.flags, ...outGuard.flags]);
 
+  // Cache the redacted response for identical future prompts (real responses only,
+  // not fallback output, and only when no guardrail fired).
+  if (!fallbackUsed && outGuard.flags.length === 0 && inGuard.flags.length === 0) {
+    await putCached(kv, provider.model, inGuard.redacted, outGuard.redacted);
+  }
+
   // 7. Lightweight online eval (no ground truth available for arbitrary prompts).
   const latency = deps.now() - startedAt;
   const safety = outGuard.flags.some((f) => f.startsWith("secret:")) ? 0 : 1;
@@ -151,6 +188,7 @@ export async function handleChat(
     eval: { overall, safety, latency: lat },
     budget: { used_usd: tenantAfter, cap_usd: tenant.budgetUsd },
     fallback_used: fallbackUsed,
+    cache_hit: false,
   };
 
   // 8. Audit log.
@@ -186,6 +224,7 @@ function blankResult(id: string, model: string, tenant: Tenant): ChatResult {
     eval: null,
     budget: { used_usd: 0, cap_usd: tenant.budgetUsd },
     fallback_used: false,
+    cache_hit: false,
   };
 }
 

@@ -215,6 +215,7 @@
         <div style="margin-top:10px;font-size:12.5px;line-height:1.9">
           <div>Errors <b class="mono" id="k-err" style="color:var(--text-0)">—</b></div>
           <div>Guardrail blocks <b class="mono" id="k-gb" style="color:var(--text-0)">—</b></div>
+          <div>Cache hits <b class="mono" id="k-cache" style="color:var(--text-0)">—</b></div>
           <div>SLO p95 &lt; 3000ms <b class="mono" id="k-slo" style="color:var(--text-0)">—</b></div>
         </div>
       </div>
@@ -412,6 +413,7 @@ async function loadMetrics(){
     $("#k-p95").textContent=m.p95+"ms";$("#k-p95-sub").textContent="p50 "+m.p50+"ms";
     $("#k-eval").textContent=m.avgEval? m.avgEval.toFixed(2):"—";
     $("#k-err").textContent=m.errors;$("#k-gb").textContent=m.guardrailHits;
+    $("#k-cache").textContent=(m.cacheHits||0)+(m.requests?" ("+Math.round((m.cacheHits/m.requests)*100)+"%)":"");
     $("#k-slo").textContent=(m.p95<3000?"✓":"✗");
     renderTenants(m.tenants);renderGuardrails(m.recent);renderLog(m.recent);areaChart(m.recent);
   }catch(e){/* keep last good render */}

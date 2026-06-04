@@ -90,6 +90,19 @@ describe("handleChat", () => {
     expect(res.httpStatus).toBe(402);
   });
 
+  test("serves a cache hit (free, no second charge) on an identical prompt", async () => {
+    const store = fakeStore(0, 10);
+    const kv = fakeKv();
+    const d = deps(store, kv);
+    const first = await handleChat(d, tenant, "deterministic question");
+    const spentAfterFirst = store.spent();
+    const second = await handleChat(d, tenant, "deterministic question");
+    expect(first.cache_hit).toBe(false);
+    expect(second.cache_hit).toBe(true);
+    expect(second.cost_usd).toBe(0);
+    expect(store.spent()).toBe(spentAfterFirst); // no additional charge on the hit
+  });
+
   test("rate limits after the per-minute cap", async () => {
     const store = fakeStore(0, 1000);
     const kv = fakeKv();

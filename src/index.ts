@@ -33,9 +33,12 @@ export default {
       if (pathname === "/api/logs") return json(await logs(env));
       if (pathname === "/api/chat" && request.method === "POST") return chat(env, request, "public");
       if (pathname === "/v1/chat" && request.method === "POST") return chat(env, request, "auth");
+      if (pathname === "/v1/chat/completions" && request.method === "POST") return openaiChat(env, request);
       return json({ error: "not_found" }, 404);
     } catch (err) {
-      return json({ error: "internal_error", message: String(err) }, 500);
+      // Fail-closed: if the budget ledger / audit store is unreachable we REJECT
+      // rather than serve unmetered, unaudited traffic. Stated policy, not an accident.
+      return json({ error: "service_unavailable", fail_closed: true, message: String(err) }, 503);
     }
   },
 } satisfies ExportedHandler<Env>;
@@ -96,20 +99,67 @@ async function chat(env: Env, request: Request, mode: "public" | "auth"): Promis
     ? new WorkersAiProvider(env.AI, model, env.GATEWAY_ID)
     : new MockProvider(model);
 
-  const result = await handleChat(
-    {
-      store,
-      kv: env.CACHE,
-      provider: primary,
-      fallback: new MockProvider(model),
-      now: () => Date.now(),
-      newId: () => "req_" + crypto.randomUUID().slice(0, 8),
-    },
-    tenant,
-    prompt,
-  );
+  const result = await handleChat(deps(env, primary, model), tenant, prompt);
 
-  return json(result, result.httpStatus);
+  const headers: Record<string, string> = { "x-request-id": result.id };
+  if (result.retry_after != null) headers["retry-after"] = String(result.retry_after);
+  headers["x-ratelimit-limit"] = String(tenant.ratePerMin);
+  return json(result, result.httpStatus, headers);
+}
+
+/** OpenAI-compatible Chat Completions endpoint — proves drop-in compatibility. */
+async function openaiChat(env: Env, request: Request): Promise<Response> {
+  const store = new Store(env.DB);
+  const key = bearer(request);
+  if (!key) return json({ error: { message: "missing Bearer API key", type: "invalid_request_error" } }, 401);
+  const tenant = await store.getTenantByApiKey(key);
+  if (!tenant) return json({ error: { message: "unknown API key", type: "invalid_request_error" } }, 401);
+
+  const body = (await request.json().catch(() => ({}))) as {
+    model?: string;
+    messages?: { role: string; content: string }[];
+  };
+  const userMsg = [...(body.messages ?? [])].reverse().find((m) => m.role === "user")?.content?.trim();
+  if (!userMsg) return json({ error: { message: "no user message", type: "invalid_request_error" } }, 400);
+
+  const model = body.model || env.MODEL || DEFAULT_MODEL;
+  const primary: LlmProvider = env.AI ? new WorkersAiProvider(env.AI, model, env.GATEWAY_ID) : new MockProvider(model);
+  const r = await handleChat(deps(env, primary, model), tenant, userMsg);
+
+  if (r.status === "blocked")
+    return json({ error: { message: `blocked by guardrail: ${r.guardrails.blocked_reason}`, type: "content_filter" } }, 200);
+  if (r.status === "budget_exhausted")
+    return json({ error: { message: "tenant budget exhausted (hard cap)", type: "insufficient_quota" } }, 402);
+  if (r.status === "rate_limited")
+    return json({ error: { message: "rate limit exceeded", type: "rate_limit_error" } }, 429, { "retry-after": String(r.retry_after ?? 60) });
+
+  // OpenAI ChatCompletion response shape.
+  return json(
+    {
+      id: "chatcmpl-" + r.id,
+      object: "chat.completion",
+      created: Math.floor(Date.now() / 1000),
+      model,
+      choices: [{ index: 0, message: { role: "assistant", content: r.response ?? "" }, finish_reason: "stop" }],
+      usage: { prompt_tokens: r.tokens.prompt, completion_tokens: r.tokens.completion, total_tokens: r.tokens.total },
+      // Aegis extensions (namespaced so OpenAI clients ignore them).
+      aegis: { cost_usd: r.cost_usd, eval: r.eval, cache_hit: r.cache_hit, guardrails: r.guardrails },
+    },
+    200,
+    { "x-request-id": r.id },
+  );
+}
+
+/** Shared gateway dependency wiring. */
+function deps(env: Env, primary: LlmProvider, model: string) {
+  return {
+    store: new Store(env.DB),
+    kv: env.CACHE,
+    provider: primary,
+    fallback: new MockProvider(model),
+    now: () => Date.now(),
+    newId: () => "req_" + crypto.randomUUID().slice(0, 8),
+  };
 }
 
 // --- helpers --------------------------------------------------------------
@@ -125,15 +175,36 @@ function parseWindow(raw: string | null): number {
   return map[raw ?? "24h"] ?? 86_400_000;
 }
 
-function json(data: unknown, status = 200): Response {
+// Security headers applied to every response. The dashboard is fully self-contained
+// (no external origins), so the CSP is strict apart from inline style/script which
+// the single-file page requires — a deliberate, documented tradeoff.
+const SECURITY_HEADERS: Record<string, string> = {
+  "x-content-type-options": "nosniff",
+  "x-frame-options": "DENY",
+  "referrer-policy": "no-referrer",
+  "strict-transport-security": "max-age=31536000; includeSubDomains",
+  "content-security-policy":
+    "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+};
+
+function json(data: unknown, status = 200, extra: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      ...SECURITY_HEADERS,
+      ...extra,
+    },
   });
 }
 
 function html(body: string): Response {
   return new Response(body, {
-    headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      ...SECURITY_HEADERS,
+    },
   });
 }

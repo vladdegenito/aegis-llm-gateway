@@ -131,6 +131,7 @@ export class Store {
            COALESCE(SUM(cost_usd),0) AS spend,
            COALESCE(SUM(CASE WHEN status >= 400 THEN 1 ELSE 0 END),0) AS errors,
            COALESCE(SUM(CASE WHEN guardrail_flags != '[]' THEN 1 ELSE 0 END),0) AS guardrail_hits,
+           COALESCE(SUM(cache_hit),0) AS cache_hits,
            COALESCE(AVG(CASE WHEN eval_score >= 0 THEN eval_score END),0) AS avg_eval
          FROM requests WHERE ts >= ?`,
       )
@@ -151,6 +152,7 @@ export class Store {
       spendUsd: round6(agg?.spend ?? 0),
       errors: agg?.errors ?? 0,
       guardrailHits: agg?.guardrail_hits ?? 0,
+      cacheHits: agg?.cache_hits ?? 0,
       avgEval: Math.round((agg?.avg_eval ?? 0) * 1000) / 1000,
       p50: percentile(latencies, 50),
       p95: percentile(latencies, 95),
@@ -165,6 +167,7 @@ export interface MetricsSnapshot {
   spendUsd: number;
   errors: number;
   guardrailHits: number;
+  cacheHits: number;
   avgEval: number;
   p50: number;
   p95: number;
