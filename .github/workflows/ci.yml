@@ -118,7 +118,7 @@ jobs:
           sarif_file: trivy-iac.sarif
           category: trivy-iac
       - name: Checkov
-        uses: bridgecrewio/checkov-action@v12.1347.0
+        uses: bridgecrewio/checkov-action@v12.3105.0
         with:
           directory: ${{ env.TF_DIR }}
           framework: terraform
