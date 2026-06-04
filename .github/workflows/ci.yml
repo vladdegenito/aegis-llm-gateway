@@ -25,7 +25,7 @@ jobs:
       id-token: write # OIDC for keyless SLSA provenance signing
       attestations: write # write the build-provenance attestation
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.2.18"
@@ -62,7 +62,7 @@ jobs:
       contents: read
       security-events: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Semgrep scan (SARIF)
         run: semgrep scan --config p/default --config p/typescript --config p/security-audit --config p/secrets --sarif --output semgrep.sarif
         continue-on-error: true
@@ -79,7 +79,7 @@ jobs:
       contents: read
       security-events: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: aquasecurity/trivy-action@0.36.0
         with:
           scan-type: fs
@@ -101,7 +101,7 @@ jobs:
       contents: read
       security-events: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       # Trivy config (maintained) replaces tfsec (EOL) — tfsec's HCL parser cannot
       # read Terraform 1.5 `import {}` blocks; Trivy parses them cleanly.
       - name: Trivy IaC misconfiguration scan
@@ -138,7 +138,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Generate SBOM
         uses: anchore/sbom-action@v0.22.0
         with:
@@ -164,7 +164,7 @@ jobs:
       TF_VAR_cloudflare_account_id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       TF_IN_AUTOMATION: "true"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.2.18"
