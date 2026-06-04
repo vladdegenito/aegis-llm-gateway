@@ -1,30 +1,27 @@
 {
-  // Wrangler config for LOCAL DEV and as a deploy fallback. In production the Worker
-  // is shipped by Terraform (terraform/worker.tf), which is the source of truth for
-  // bindings. The IDs below are filled by `terraform output` or `wrangler` and are
-  // git-ignored when real. Keep this in sync with terraform/worker.tf.
+  // Wrangler config used for the LIVE deploy (authenticated session) and local dev.
+  // Terraform (terraform/) remains the declarative IaC artifact and is what CI runs
+  // once a scoped API token is provided; this file bootstrapped the first deploy.
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "aegis-llm-gateway",
   "main": "dist/worker.js",
   "compatibility_date": "2025-05-01",
   "compatibility_flags": ["nodejs_compat"],
-  "workers_dev": false,
+  "workers_dev": true,
+  "routes": [{ "pattern": "aegis.draft-test.com", "custom_domain": true }],
   "ai": {
     "binding": "AI"
   },
   "kv_namespaces": [
-    { "binding": "CACHE", "id": "REPLACE_WITH_KV_ID" }
+    { "binding": "CACHE", "id": "78a42cbc919d4374904f9781b8ecf838" }
   ],
   "d1_databases": [
-    { "binding": "DB", "database_name": "aegis-db", "database_id": "REPLACE_WITH_D1_ID" }
+    { "binding": "DB", "database_name": "aegis-db", "database_id": "9c27187b-662f-4490-9684-f0cb0dee0029" }
   ],
   "vars": {
     "ENVIRONMENT": "production",
     "MODEL": "@cf/meta/llama-3.1-8b-instruct",
-    "GATEWAY_ID": "aegis-gateway",
+    "GATEWAY_ID": "",
     "PUBLIC_TENANT_KEY": "aegis_pub_demo_key"
-  },
-  "build": {
-    "command": "bun run build"
   }
 }

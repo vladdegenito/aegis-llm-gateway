@@ -2,7 +2,7 @@
 
 > A production-shaped **LLM gateway** that fronts every model call with a **hard token budget**, cost metering, in/out **guardrails**, online **evals**, and full **observability** — running on **Cloudflare Workers**, provisioned end-to-end by **Terraform**, and shipped through a **security-scanned CI/CD pipeline** mapped to **NIST 800-53**.
 
-**Live demo:** https://aegis.draft-test.com · **Dashboard, API, and architecture all behind one URL.**
+**Live demo:** https://aegis-llm-gateway.burademirung.workers.dev (custom domain `https://aegis.draft-test.com` provisioning) · **Dashboard, API, and architecture all behind one URL.**
 
 Aegis is one small system that demonstrates both halves of an AI-platform engineering role: the **workload** (an AI gateway) proves the AI-platform skills; the **way it ships** (IaC + DevSecOps) proves the infrastructure skills.
 
