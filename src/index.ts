@@ -21,6 +21,22 @@ export interface Env {
 const DEFAULT_MODEL = "@cf/meta/llama-3.1-8b-instruct";
 const DEFAULT_SECONDARY = "@cf/meta/llama-3.1-8b-instruct-fp8";
 
+const ROBOTS_TXT = `User-agent: *
+Allow: /$
+Allow: /architecture
+Disallow: /api/
+Disallow: /v1/
+`;
+
+// RFC 9116 security.txt — a machine-readable vulnerability-disclosure contact.
+const SECURITY_TXT = `Contact: mailto:hirevlad1@gmail.com
+Contact: tel:+1-512-336-9618
+Expires: 2027-06-04T00:00:00.000Z
+Preferred-Languages: en
+Canonical: https://aegis.draft-test.com/.well-known/security.txt
+Policy: https://github.com/burademirung/aegis-llm-gateway/blob/main/SECURITY.md
+`;
+
 /** Build the model-routing chain: primary → secondary → deterministic mock. */
 function buildProvider(env: Env, model: string): LlmProvider {
   const secondary = env.SECONDARY_MODEL || DEFAULT_SECONDARY;
@@ -42,6 +58,10 @@ export default {
       if (request.method === "GET" && (pathname === "/" || pathname === "/index.html")) {
         return html(dashboardHtml);
       }
+      if (pathname === "/robots.txt") return text(ROBOTS_TXT);
+      if (pathname === "/.well-known/security.txt" || pathname === "/security.txt") {
+        return text(SECURITY_TXT);
+      }
       if (pathname === "/api/health") return json(await health(env));
       if (pathname === "/api/metrics") return json(await metrics(env, url));
       if (pathname === "/api/logs") return json(await logs(env));
@@ -52,7 +72,9 @@ export default {
     } catch (err) {
       // Fail-closed: if the budget ledger / audit store is unreachable we REJECT
       // rather than serve unmetered, unaudited traffic. Stated policy, not an accident.
-      return json({ error: "service_unavailable", fail_closed: true, message: String(err) }, 503);
+      // The raw error is logged server-side, never leaked to the client (ASVS V7.1.1).
+      console.error("aegis fail-closed:", String(err));
+      return json({ error: "service_unavailable", fail_closed: true }, 503);
     }
   },
 } satisfies ExportedHandler<Env>;
@@ -192,6 +214,9 @@ const SECURITY_HEADERS: Record<string, string> = {
   "x-frame-options": "DENY",
   "referrer-policy": "no-referrer",
   "strict-transport-security": "max-age=31536000; includeSubDomains",
+  "permissions-policy": "geolocation=(), camera=(), microphone=(), payment=(), usb=()",
+  "cross-origin-opener-policy": "same-origin",
+  "cross-origin-resource-policy": "same-origin",
   "content-security-policy":
     "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
 };
@@ -215,5 +240,11 @@ function html(body: string): Response {
       "cache-control": "no-store",
       ...SECURITY_HEADERS,
     },
+  });
+}
+
+function text(body: string): Response {
+  return new Response(body, {
+    headers: { "content-type": "text/plain; charset=utf-8", ...SECURITY_HEADERS },
   });
 }

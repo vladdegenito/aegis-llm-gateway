@@ -61,8 +61,18 @@ migrations/     D1 schema + tenant seed
 .github/        ci.yml (build/test/scan) · deploy.yml (gated apply) · docker.yml (hadolint + Trivy image)
 .gitlab-ci.yml  Mirrored GitLab pipeline (SAST/Secret-Detection templates, managed TF state)
 Dockerfile      Multi-stage reproducible build/CI toolchain image (non-root, pinned)
-docs/           TERRAFORM.md · NIST 800-53 mapping · deploy runbook · design spec
+docs/           STANDARDS.md · NIST 800-53 mapping · TERRAFORM.md · MODEL-CARD.md · deploy runbook · spec
+SECURITY.md     Vulnerability disclosure policy (also served at /.well-known/security.txt)
 ```
+
+## Standards & best practices
+
+Aegis is built against — and **honestly maps itself to** — the major frameworks, with `Implemented / Partial / Planned` status verified against the code. The live site has a **Standards** section and **Component Models**; the full mapping is **[docs/STANDARDS.md](docs/STANDARDS.md)**:
+
+- **AI/LLM:** OWASP LLM Top 10 (2025), NIST AI RMF, MITRE ATLAS, ISO 42001 / EU AI Act ([model card](docs/MODEL-CARD.md))
+- **Supply chain / SDLC:** SLSA v1.0 (Build L2 — signed provenance), NIST SSDF 800-218, OpenSSF Scorecard, CIS Docker, Sigstore
+- **App / Web / API:** OWASP API Top 10, ASVS, Secure Headers (9), 12-Factor, WCAG 2.2 AA, RFC 9116 security.txt
+- **Compliance:** NIST 800-53 Rev 5 (24 controls), SOC 2 / ISO 27001
 
 ## Run it locally
 

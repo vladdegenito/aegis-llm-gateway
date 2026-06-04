@@ -8,7 +8,7 @@ import { decideBudget } from "./budget";
 import { getCached, putCached } from "./cache";
 import { costUsd, preflightCostUsd, reconcileUsage } from "./cost";
 import { latencyScore } from "./eval";
-import { inspect } from "./guardrails";
+import { inspect, redactSystemPromptLeak } from "./guardrails";
 import { checkRate, type KvLike } from "./ratelimit";
 import type { LlmProvider, Tenant } from "./types";
 import type { Store } from "./storage";
@@ -49,6 +49,8 @@ interface GuardrailCheck {
 
 const SYSTEM_PROMPT =
   "You are Aegis, a helpful assistant served through a secure LLM gateway. Be concise.";
+/** A distinctive fragment of the system prompt; if it appears in output, that's a leak. */
+const SYSTEM_PROMPT_MARKER = "served through a secure LLM gateway";
 const SLO_LATENCY_MS = 3000;
 const MAX_OUTPUT_TOKENS = 512;
 
@@ -165,19 +167,23 @@ export async function handleChat(
   const actualCost = costUsd(servedModel, usage);
   await store.reconcile(tenant.id, estCost, actualCost);
 
-  // 6. Output guardrails — redact any PII the model emitted.
+  // 6. Output guardrails — redact PII the model emitted, then check for
+  // system-prompt leakage (OWASP LLM07).
   const outGuard = inspect(text, "output");
-  const checks = toChecks([...inGuard.flags, ...outGuard.flags]);
+  const leak = redactSystemPromptLeak(outGuard.redacted, SYSTEM_PROMPT_MARKER);
+  const outText = leak.redacted;
+  const allFlags = [...inGuard.flags, ...outGuard.flags, ...(leak.leaked ? ["leak:system_prompt"] : [])];
+  const checks = toChecks(allFlags);
 
   // Cache the redacted response for identical future prompts (real responses only,
   // not fallback output, and only when no guardrail fired).
-  if (!fallbackUsed && outGuard.flags.length === 0 && inGuard.flags.length === 0) {
-    await putCached(kv, provider.model, inGuard.redacted, outGuard.redacted);
+  if (!fallbackUsed && allFlags.length === 0) {
+    await putCached(kv, provider.model, inGuard.redacted, outText);
   }
 
   // 7. Lightweight online eval (no ground truth available for arbitrary prompts).
   const latency = deps.now() - startedAt;
-  const safety = outGuard.flags.some((f) => f.startsWith("secret:")) ? 0 : 1;
+  const safety = allFlags.some((f) => f.startsWith("secret:") || f.startsWith("leak:")) ? 0 : 1;
   const lat = latencyScore(latency, SLO_LATENCY_MS);
   const overall = Math.round(((safety + lat) / 2) * 1000) / 1000;
 
@@ -187,7 +193,7 @@ export async function handleChat(
     status: "allowed",
     httpStatus: 200,
     model: servedModel,
-    response: outGuard.redacted,
+    response: outText,
     tokens: { prompt: usage.tokensIn, completion: usage.tokensOut, total: usage.tokensIn + usage.tokensOut },
     cost_usd: actualCost,
     latency_ms: latency,
@@ -209,7 +215,7 @@ export async function handleChat(
     costUsd: actualCost,
     latencyMs: latency,
     status: 200,
-    guardrailFlags: [...inGuard.flags, ...outGuard.flags],
+    guardrailFlags: allFlags,
     cacheHit: false,
     evalScore: overall,
   });
@@ -268,11 +274,15 @@ async function finalize(
 }
 
 function toChecks(flags: string[]): GuardrailCheck[] {
-  const families = ["pii", "injection", "secret"];
+  const families = ["pii", "injection", "secret", "leak"];
+  const label: Record<string, string> = {
+    injection: "prompt_injection",
+    leak: "system_prompt_leak",
+  };
   return families.map((fam) => {
     const hit = flags.find((f) => f.startsWith(fam + ":"));
     return {
-      name: fam === "injection" ? "prompt_injection" : fam,
+      name: label[fam] ?? fam,
       result: hit ? "fail" : "pass",
       detail: hit,
     };

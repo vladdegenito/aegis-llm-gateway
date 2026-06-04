@@ -12,6 +12,8 @@ export class WorkersAiProvider implements LlmProvider {
     private ai: Ai,
     public readonly model: string,
     private gatewayId?: string,
+    /** Hard cap on generated tokens — bounds cost/latency (OWASP LLM10). */
+    private maxTokens = 512,
   ) {}
 
   maxRetries = 2;
@@ -21,7 +23,7 @@ export class WorkersAiProvider implements LlmProvider {
     // Retry transient upstream failures with exponential backoff before the caller
     // falls back. `as any` because the generated Ai types are model-specific unions.
     const res = (await withRetry(
-      () => (this.ai as any).run(this.model, { messages }, options),
+      () => (this.ai as any).run(this.model, { messages, max_tokens: this.maxTokens }, options),
       this.maxRetries,
     )) as { response?: string; usage?: { prompt_tokens?: number; completion_tokens?: number } };
     return {

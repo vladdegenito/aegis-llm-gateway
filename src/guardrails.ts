@@ -42,6 +42,21 @@ const INJECTION_PATTERNS: { flag: string; re: RegExp }[] = [
   { flag: "injection:role", re: /^\s*(system|assistant)\s*:/im },
 ];
 
+/**
+ * Detect system-prompt leakage in model output (OWASP LLM07). If the response
+ * echoes a known marker from the system prompt, redact it. Defense in depth: we
+ * also keep no secrets in the system prompt in the first place.
+ */
+export function redactSystemPromptLeak(
+  text: string,
+  marker: string,
+): { redacted: string; leaked: boolean } {
+  if (marker && text.includes(marker)) {
+    return { redacted: text.split(marker).join("[REDACTED_SYSTEM_PROMPT]"), leaked: true };
+  }
+  return { redacted: text, leaked: false };
+}
+
 /** The Luhn checksum reduces credit-card false positives (e.g. order numbers). */
 export function luhnValid(digits: string): boolean {
   const nums = digits.replace(/[^\d]/g, "");

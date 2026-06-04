@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { inspect, luhnValid } from "../src/guardrails";
+import { inspect, luhnValid, redactSystemPromptLeak } from "../src/guardrails";
 
 describe("luhnValid", () => {
   test("accepts a valid test card number", () => {
@@ -33,6 +33,19 @@ describe("inspect — secrets", () => {
     expect(r.allowed).toBe(false);
     expect(r.flags.some((f) => f.startsWith("secret:"))).toBe(true);
     expect(r.redacted).toContain("[REDACTED_SECRET]");
+  });
+});
+
+describe("redactSystemPromptLeak", () => {
+  test("redacts a leaked system-prompt marker", () => {
+    const r = redactSystemPromptLeak("I am served through a secure LLM gateway, here goes", "served through a secure LLM gateway");
+    expect(r.leaked).toBe(true);
+    expect(r.redacted).toContain("[REDACTED_SYSTEM_PROMPT]");
+  });
+  test("passes clean output", () => {
+    const r = redactSystemPromptLeak("The capital is Paris.", "served through a secure LLM gateway");
+    expect(r.leaked).toBe(false);
+    expect(r.redacted).toBe("The capital is Paris.");
   });
 });
 
