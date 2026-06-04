@@ -1,0 +1,11 @@
+{
+  // Tests and build scripts run under Bun (not the Workers runtime), so they use
+  // Bun + Node types instead of the Cloudflare Workers global types.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["@cloudflare/workers-types", "bun-types"],
+    "resolveJsonModule": true,
+    "noUnusedParameters": false
+  },
+  "include": ["test/**/*.ts", "scripts/**/*.ts", "evals/**/*.ts"]
+}

@@ -1,0 +1,95 @@
+# Aegis — Secure LLM Gateway & AI Control Plane on Cloudflare
+
+> A production-shaped **LLM gateway** that fronts every model call with a **hard token budget**, cost metering, in/out **guardrails**, online **evals**, and full **observability** — running on **Cloudflare Workers**, provisioned end-to-end by **Terraform**, and shipped through a **security-scanned CI/CD pipeline** mapped to **NIST 800-53**.
+
+**Live demo:** https://aegis.draft-test.com · **Dashboard, API, and architecture all behind one URL.**
+
+Aegis is one small system that demonstrates both halves of an AI-platform engineering role: the **workload** (an AI gateway) proves the AI-platform skills; the **way it ships** (IaC + DevSecOps) proves the infrastructure skills.
+
+---
+
+## Why it's built the way it is (the senior-engineer decisions)
+
+- **Hard budget cap, not a soft alert.** OpenAI's project "budgets" are alerts — requests keep flowing past them. Aegis *rejects* a request (HTTP 402) once spend would exceed the cap. This is what makes a public demo link safe to share: the budget guardrail dogfoods itself.
+- **Atomic spend ledger, race-free under concurrency.** Spend is charged with an atomic conditional `UPDATE … WHERE spent + cost <= budget` in **D1** — no read-modify-write race. Tradeoff stated honestly: D1 is regional; a **Durable Object** would give globally-strong consistency. D1 is the right call for this scope; the seam to swap it is isolated in `src/storage.ts`.
+- **Right consistency model per concern.** The financial ledger lives in D1 (strong, transactional). The coarse rate-limit counter lives in **KV** (fast, eventually-consistent) — that's acceptable for abuse control and wrong for money.
+- **Provider seam for testability + portability.** The pipeline talks to an `LlmProvider` interface, never `env.AI.run` directly. Production wires Workers AI; tests and the always-on demo fallback wire a deterministic mock. This is why **CI goes green with zero Cloudflare access**, and why "swap in Anthropic Claude" is a one-file change (`src/providers.ts`).
+- **Guardrails both directions.** PII/secret/injection inspection runs on the **input** (block injections/secrets pre-inference) *and* the **output** (redact PII the model emits). Honest boundary: these are fast deterministic heuristics (incl. a Luhn check on card numbers); production would layer an ML classifier (Llama Guard) behind them.
+- **Zero-dependency dashboard.** The UI is a single self-contained HTML page (inline SVG charts, no CDN, no framework) served by the Worker — on-message for a "secure gateway" and instant from the edge.
+
+## The request pipeline
+
+```
+rate-limit (KV) → input guardrails → budget pre-charge (atomic D1)
+  → inference (Workers AI via AI Gateway, mock fallback)
+  → reconcile real cost → output guardrails → online eval → audit log (D1)
+```
+
+## Features
+
+| Area | What it does |
+|------|--------------|
+| Virtual keys / tenants | Seeded API keys → tenant with budget + rate limit (`Authorization: Bearer …`) |
+| Token budgeting | Per-tenant **hard** USD cap, atomic pre-charge + post-call reconciliation |
+| Cost metering | Tokens from provider `usage` when present, else chars/4 estimate; versioned price table |
+| Guardrails | PII redaction (email/phone/SSN/Luhn-checked cards/IP), secret blocking, prompt-injection heuristics |
+| Evals | Deterministic offline suite as a **CI regression gate**; per-request online eval (safety + latency SLO) |
+| Observability | KPIs (requests, tokens, spend, p95), budget burn-down, guardrail hits, eval score, live request log |
+| Rate limiting | Per-tenant KV window + per-IP Cloudflare WAF ruleset (Terraform) |
+
+## Stack
+
+- **Runtime:** Cloudflare Workers · Workers AI (Llama 3) · AI Gateway · KV · D1 (SQLite)
+- **IaC:** Terraform (`cloudflare/cloudflare` v5) — Worker script + bindings, KV, D1, AI Gateway, custom domain, WAF rate-limit
+- **CI/CD:** GitHub Actions — typecheck · `bun test` · esbuild · eval gate · tfsec · Checkov · Semgrep · Trivy · Syft SBOM · gated `terraform apply`
+- **Language:** TypeScript (Bun toolchain), no runtime framework
+
+## Repository layout
+
+```
+src/            Worker: gateway pipeline, guardrails, budget, cost, storage, providers, router
+public/         Single-file observability dashboard (served by the Worker)
+test/           Unit + pipeline tests (bun test) — run with zero Cloudflare access
+evals/          Offline-capable eval harness + dataset (CI regression gate)
+terraform/      Full infra as code (validated against the real v5 provider schema)
+migrations/     D1 schema + tenant seed
+.github/        ci.yml (build/test/scan) + deploy.yml (gated apply)
+docs/           NIST 800-53 mapping, deploy runbook, design spec
+```
+
+## Run it locally
+
+```bash
+bun install
+bun run typecheck      # worker (CF types) + tests/scripts (bun types)
+bun test               # 30 unit/pipeline tests, no cloud needed
+bun run build          # esbuild → dist/worker.js (dashboard inlined)
+bun run evals          # offline eval gate (deterministic)
+```
+
+`bun run dev` (wrangler) runs the Worker locally; note Workers AI always executes remotely and needs `wrangler login`. Without an AI binding the gateway transparently uses the mock provider, so the dashboard and pipeline still work end to end.
+
+## Deploy
+
+See **[docs/DEPLOY.md](docs/DEPLOY.md)** for the full runbook. Short version (Terraform is the source of truth):
+
+```bash
+export CLOUDFLARE_API_TOKEN=...            # scoped token (perms in DEPLOY.md)
+bun run build                              # produce dist/worker.js
+cd terraform
+terraform init && terraform apply \
+  -var cloudflare_account_id=<account_id>
+# then apply D1 schema + seed (see DEPLOY.md)
+```
+
+## Security & supply chain
+
+Dependencies are locked (`bun install --frozen-lockfile`); the Terraform CLI and provider are pinned. CI runs SAST (Semgrep), SCA + secret scanning (Trivy), and IaC misconfiguration scanning (tfsec + Checkov), uploading SARIF to GitHub code scanning. A CycloneDX **SBOM** is generated with Syft on every build. CI uses least-privilege, per-job `permissions:` and a narrowly **scoped Cloudflare API token**; production `terraform apply` is gated behind a protected GitHub Environment (separation of duties). See **[docs/NIST-800-53-mapping.md](docs/NIST-800-53-mapping.md)**.
+
+## Explicitly out of scope (and why)
+
+Self-service signup, SSO/SAML, semantic caching (needs embeddings), ML-based guardrails, multi-region failover, real billing. Naming the cut line is deliberate — this is a focused proof, not a product.
+
+---
+
+Built by **Vladimir Kamenev** — Senior DevOps & AI Platform Engineer. Design spec in [`docs/superpowers/specs/`](docs/superpowers/specs/).

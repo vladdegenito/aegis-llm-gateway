@@ -1,0 +1,234 @@
+// The gateway pipeline: one function that runs a request through every control in
+// the right order. Dependency-injected (Store, KV, provider) so it can be tested
+// without Cloudflare. Order matters and is defensible:
+//   rate-limit → input guardrails → budget pre-charge → inference → reconcile →
+//   output guardrails → eval → audit log.
+
+import { decideBudget } from "./budget";
+import { costUsd, preflightCostUsd, reconcileUsage } from "./cost";
+import { latencyScore } from "./eval";
+import { inspect } from "./guardrails";
+import { checkRate, type KvLike } from "./ratelimit";
+import type { LlmProvider, Tenant } from "./types";
+import type { Store } from "./storage";
+
+export interface GatewayDeps {
+  store: Store;
+  kv: KvLike;
+  provider: LlmProvider;
+  /** Fallback used when the primary provider throws (keeps the demo link alive). */
+  fallback?: LlmProvider;
+  now: () => number;
+  newId: () => string;
+}
+
+export interface ChatResult {
+  status: "allowed" | "blocked" | "rate_limited" | "budget_exhausted" | "error";
+  httpStatus: number;
+  id: string;
+  response: string | null;
+  model: string;
+  tokens: { prompt: number; completion: number; total: number };
+  cost_usd: number;
+  latency_ms: number;
+  guardrails: { passed: boolean; checks: GuardrailCheck[]; blocked_reason: string | null };
+  eval: { overall: number; safety: number; latency: number } | null;
+  budget: { used_usd: number; cap_usd: number };
+  fallback_used: boolean;
+}
+
+interface GuardrailCheck {
+  name: string;
+  result: "pass" | "fail";
+  detail?: string;
+}
+
+const SYSTEM_PROMPT =
+  "You are Aegis, a helpful assistant served through a secure LLM gateway. Be concise.";
+const SLO_LATENCY_MS = 3000;
+const MAX_OUTPUT_TOKENS = 512;
+
+export async function handleChat(
+  deps: GatewayDeps,
+  tenant: Tenant,
+  prompt: string,
+): Promise<ChatResult> {
+  const { store, kv, provider } = deps;
+  const id = deps.newId();
+  const startedAt = deps.now();
+  const base = blankResult(id, provider.model, tenant);
+
+  // 1. Rate limit (KV, per-minute window).
+  const rate = await checkRate(kv, tenant.id, tenant.ratePerMin, startedAt);
+  if (!rate.allowed) {
+    return finalize(deps, tenant, { ...base, status: "rate_limited", httpStatus: 429 }, startedAt, []);
+  }
+
+  // 2. Input guardrails — block prompt injection / leaked secrets before inference.
+  const inGuard = inspect(prompt, "input");
+  if (!inGuard.allowed) {
+    const checks = toChecks(inGuard.flags);
+    return finalize(
+      deps,
+      tenant,
+      {
+        ...base,
+        status: "blocked",
+        httpStatus: 200,
+        guardrails: { passed: false, checks, blocked_reason: inGuard.flags[0] ?? "blocked" },
+      },
+      startedAt,
+      inGuard.flags,
+    );
+  }
+
+  // 3. Budget pre-charge — atomic, concurrency-safe hard cap.
+  const estCost = preflightCostUsd(provider.model, prompt, MAX_OUTPUT_TOKENS);
+  const charge = await store.tryCharge(tenant.id, estCost);
+  if (!charge.ok) {
+    const decision = decideBudget(charge.spentUsd, estCost, tenant.budgetUsd);
+    return finalize(
+      deps,
+      tenant,
+      {
+        ...base,
+        status: "budget_exhausted",
+        httpStatus: 402,
+        budget: { used_usd: decision.spentUsd, cap_usd: tenant.budgetUsd },
+      },
+      startedAt,
+      [],
+    );
+  }
+
+  // 4. Inference (with fallback so a public link never dies).
+  let text = "";
+  let reported: { tokensIn?: number; tokensOut?: number } | undefined;
+  let fallbackUsed = false;
+  try {
+    const out = await provider.complete([
+      { role: "system", content: SYSTEM_PROMPT },
+      { role: "user", content: inGuard.redacted },
+    ]);
+    text = out.text;
+    reported = out.usage;
+  } catch {
+    if (deps.fallback) {
+      fallbackUsed = true;
+      const out = await deps.fallback.complete([{ role: "user", content: inGuard.redacted }]);
+      text = out.text;
+    } else {
+      await store.refund(tenant.id, estCost);
+      return finalize(deps, tenant, { ...base, status: "error", httpStatus: 502 }, startedAt, []);
+    }
+  }
+
+  // 5. Reconcile real cost into the ledger.
+  const usage = reconcileUsage(reported, inGuard.redacted, text);
+  const actualCost = costUsd(provider.model, usage);
+  await store.reconcile(tenant.id, estCost, actualCost);
+
+  // 6. Output guardrails — redact any PII the model emitted.
+  const outGuard = inspect(text, "output");
+  const checks = toChecks([...inGuard.flags, ...outGuard.flags]);
+
+  // 7. Lightweight online eval (no ground truth available for arbitrary prompts).
+  const latency = deps.now() - startedAt;
+  const safety = outGuard.flags.some((f) => f.startsWith("secret:")) ? 0 : 1;
+  const lat = latencyScore(latency, SLO_LATENCY_MS);
+  const overall = Math.round(((safety + lat) / 2) * 1000) / 1000;
+
+  const tenantAfter = await store.getTenantSpend(tenant.id);
+  const result: ChatResult = {
+    ...base,
+    status: "allowed",
+    httpStatus: 200,
+    response: outGuard.redacted,
+    tokens: { prompt: usage.tokensIn, completion: usage.tokensOut, total: usage.tokensIn + usage.tokensOut },
+    cost_usd: actualCost,
+    latency_ms: latency,
+    guardrails: { passed: true, checks, blocked_reason: null },
+    eval: { overall, safety, latency: lat },
+    budget: { used_usd: tenantAfter, cap_usd: tenant.budgetUsd },
+    fallback_used: fallbackUsed,
+  };
+
+  // 8. Audit log.
+  await store.logRequest({
+    id,
+    ts: startedAt,
+    tenant: tenant.id,
+    model: provider.model,
+    tokensIn: usage.tokensIn,
+    tokensOut: usage.tokensOut,
+    costUsd: actualCost,
+    latencyMs: latency,
+    status: 200,
+    guardrailFlags: [...inGuard.flags, ...outGuard.flags],
+    cacheHit: false,
+    evalScore: overall,
+  });
+
+  return result;
+}
+
+function blankResult(id: string, model: string, tenant: Tenant): ChatResult {
+  return {
+    status: "allowed",
+    httpStatus: 200,
+    id,
+    response: null,
+    model,
+    tokens: { prompt: 0, completion: 0, total: 0 },
+    cost_usd: 0,
+    latency_ms: 0,
+    guardrails: { passed: true, checks: [], blocked_reason: null },
+    eval: null,
+    budget: { used_usd: 0, cap_usd: tenant.budgetUsd },
+    fallback_used: false,
+  };
+}
+
+/** Persist + stamp latency/budget for the non-success terminal paths. */
+async function finalize(
+  deps: GatewayDeps,
+  tenant: Tenant,
+  r: ChatResult,
+  startedAt: number,
+  flags: string[],
+): Promise<ChatResult> {
+  const latency = deps.now() - startedAt;
+  const used = await deps.store.getTenantSpend(tenant.id);
+  const out: ChatResult = {
+    ...r,
+    latency_ms: latency,
+    budget: { used_usd: used, cap_usd: tenant.budgetUsd },
+  };
+  await deps.store.logRequest({
+    id: r.id,
+    ts: startedAt,
+    tenant: tenant.id,
+    model: r.model,
+    tokensIn: 0,
+    tokensOut: 0,
+    costUsd: 0,
+    latencyMs: latency,
+    status: r.httpStatus,
+    guardrailFlags: flags,
+    cacheHit: false,
+    evalScore: -1,
+  });
+  return out;
+}
+
+function toChecks(flags: string[]): GuardrailCheck[] {
+  const families = ["pii", "injection", "secret"];
+  return families.map((fam) => {
+    const hit = flags.find((f) => f.startsWith(fam + ":"));
+    return {
+      name: fam === "injection" ? "prompt_injection" : fam,
+      result: hit ? "fail" : "pass",
+      detail: hit,
+    };
+  });
+}

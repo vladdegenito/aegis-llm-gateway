@@ -1,0 +1,30 @@
+{
+  // Wrangler config for LOCAL DEV and as a deploy fallback. In production the Worker
+  // is shipped by Terraform (terraform/worker.tf), which is the source of truth for
+  // bindings. The IDs below are filled by `terraform output` or `wrangler` and are
+  // git-ignored when real. Keep this in sync with terraform/worker.tf.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "aegis-llm-gateway",
+  "main": "dist/worker.js",
+  "compatibility_date": "2025-05-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "ai": {
+    "binding": "AI"
+  },
+  "kv_namespaces": [
+    { "binding": "CACHE", "id": "REPLACE_WITH_KV_ID" }
+  ],
+  "d1_databases": [
+    { "binding": "DB", "database_name": "aegis-db", "database_id": "REPLACE_WITH_D1_ID" }
+  ],
+  "vars": {
+    "ENVIRONMENT": "production",
+    "MODEL": "@cf/meta/llama-3.1-8b-instruct",
+    "GATEWAY_ID": "aegis-gateway",
+    "PUBLIC_TENANT_KEY": "aegis_pub_demo_key"
+  },
+  "build": {
+    "command": "bun run build"
+  }
+}
