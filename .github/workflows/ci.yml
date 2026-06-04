@@ -41,7 +41,7 @@ jobs:
         run: bun run evals
       # SLSA build provenance (in-toto v1 / SLSA predicate), signed keylessly via
       # Sigstore + Rekor using the workflow's OIDC identity. Verify with:
-      #   gh attestation verify dist/worker.js --owner burademirung
+      #   gh attestation verify dist/worker.js --owner vladdegenito
       - name: Attest build provenance (SLSA)
         uses: actions/attest-build-provenance@v2
         with:
@@ -95,23 +95,28 @@ jobs:
           category: trivy-fs
 
   iac-scan:
-    name: IaC scan (tfsec + Checkov)
+    name: IaC scan (Trivy config + Checkov)
     runs-on: ubuntu-latest
     permissions:
       contents: read
       security-events: write
     steps:
       - uses: actions/checkout@v4
-      - name: tfsec
-        uses: aquasecurity/tfsec-sarif-action@v0.1.4
+      # Trivy config (maintained) replaces tfsec (EOL) — tfsec's HCL parser cannot
+      # read Terraform 1.5 `import {}` blocks; Trivy parses them cleanly.
+      - name: Trivy IaC misconfiguration scan
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.36.0
         with:
-          working_directory: ${{ env.TF_DIR }}
-          sarif_file: tfsec.sarif
+          scan-type: config
+          scan-ref: ${{ env.TF_DIR }}
+          format: sarif
+          output: trivy-iac.sarif
+          severity: CRITICAL,HIGH,MEDIUM
       - uses: github/codeql-action/upload-sarif@v3
         if: always()
         with:
-          sarif_file: tfsec.sarif
-          category: tfsec
+          sarif_file: trivy-iac.sarif
+          category: trivy-iac
       - name: Checkov
         uses: bridgecrewio/checkov-action@v12.1347.0
         with:

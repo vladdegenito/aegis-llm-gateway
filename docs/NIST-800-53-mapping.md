@@ -17,12 +17,12 @@ This maps concrete Aegis features to NIST 800-53 Rev. 5 controls. It is a *demon
 | **SI-4** System Monitoring | System & Info Integrity | The dashboard surfaces request volume, error rate, spend, and guardrail hits for anomaly/cost-spike detection. |
 | **SI-10** Information Input Validation | System & Info Integrity | Inputs are length-checked and schema-checked; guardrails validate content in and out before it reaches the model or the user. |
 | **CM-3** Configuration Change Control | Configuration Management | All infrastructure is Terraform; changes flow through PR review → `plan` → gated `apply`. |
-| **CM-6** Configuration Settings | Configuration Management | tfsec + Checkov enforce secure-baseline settings on every Terraform change in CI. |
-| **RA-5** Vulnerability Monitoring | Risk Assessment | Continuous scanning each run: Semgrep (SAST), Trivy (SCA/secrets + container image), tfsec/Checkov (IaC), hadolint (Dockerfile) → SARIF to code scanning. |
+| **CM-6** Configuration Settings | Configuration Management | Trivy config + Checkov enforce secure-baseline settings on every Terraform change in CI. |
+| **RA-5** Vulnerability Monitoring | Risk Assessment | Continuous scanning each run: Semgrep (SAST), Trivy (SCA/secrets + container image), Trivy-config+Checkov (IaC), hadolint (Dockerfile) → SARIF to code scanning. |
 | **SI-2** Flaw Remediation | System & Info Integrity | Dependabot updates (npm, GitHub Actions, Terraform); Trivy gates surface fixable CVEs. |
-| **SI-7** Software/Information Integrity | System & Info Integrity | cosign keyless signatures (Sigstore/Rekor) on the SBOM/image; verify by certificate identity + OIDC issuer. |
+| **SI-7** Software/Information Integrity | System & Info Integrity | SLSA build-provenance attestation (keyless Sigstore/Rekor) on the bundle — `gh attestation verify`; cosign image/SBOM signing is the next step (planned). |
 | **CM-2 / CM-7** Baseline / Least Functionality | Configuration Management | Multi-stage Dockerfile pinned by version, non-root user, minimal final image, no secrets baked in. |
-| **SR-3** Supply Chain Controls | Supply Chain Risk Mgmt | Locked deps (`--frozen-lockfile`), pinned provider/CLI, SHA-pinned GitHub Actions (defeats tag-mutation attacks). |
+| **SR-3** Supply Chain Controls | Supply Chain Risk Mgmt | Locked deps (`--frozen-lockfile`), pinned provider/CLI, the security-critical action (`trivy`) SHA-pinned to a documented-safe commit; Dependabot tracks the rest (full SHA-pin in progress). |
 | **SR-4** Provenance | Supply Chain Risk Mgmt | CycloneDX SBOM (Syft) generated every build; signed and attestable. |
 | **SR-11** Component Authenticity | Supply Chain Risk Mgmt | Base images/binaries pinned by digest/checksum; cosign-verifiable artifacts referenced by digest, not tag. |
 | **SA-15** Development Process | System & Services Acq. | Hardened CI: typecheck, tests, eval gate, and layered security scans before any gated deploy. |

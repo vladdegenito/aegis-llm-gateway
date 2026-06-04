@@ -36,6 +36,8 @@ RUN bun run typecheck && bun test && bun run build
 
 # ---- tools: Terraform (checksum-verified) for the IaC jobs -------------------
 FROM base AS tools
+# SHELL is not inherited across FROM, so re-set pipefail for this stage's piped RUN.
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 WORKDIR /opt
 RUN --mount=type=cache,target=/var/cache/apt \
     apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip \

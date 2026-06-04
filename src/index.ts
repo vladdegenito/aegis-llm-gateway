@@ -34,7 +34,7 @@ Contact: tel:+1-512-336-9618
 Expires: 2027-06-04T00:00:00.000Z
 Preferred-Languages: en
 Canonical: https://aegis.draft-test.com/.well-known/security.txt
-Policy: https://github.com/burademirung/aegis-llm-gateway/blob/main/SECURITY.md
+Policy: https://github.com/vladdegenito/aegis-llm-gateway/blob/main/SECURITY.md
 `;
 
 /** Build the model-routing chain: primary → secondary → deterministic mock. */

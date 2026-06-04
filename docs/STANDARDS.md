@@ -56,7 +56,7 @@ Related: [NIST 800-53 mapping](NIST-800-53-mapping.md) · [Terraform/IaC](TERRAF
 | Level | Status | How |
 |-------|:--:|-----|
 | Build L1 (scripted build + provenance) | ✅ | Scripted reproducible build (esbuild, frozen lockfile, pinned toolchain) + **`actions/attest-build-provenance`** emits provenance. |
-| Build L2 (signed provenance, hosted builder) | ✅ | Keyless Sigstore provenance via GitHub OIDC on the bundle. Verify: `gh attestation verify dist/worker.js --owner burademirung`. |
+| Build L2 (signed provenance, hosted builder) | ✅ | Keyless Sigstore provenance via GitHub OIDC on the bundle. Verify: `gh attestation verify dist/worker.js --owner vladdegenito`. |
 | Build L3 (isolated/non-forgeable) | ⚪ | Path: SLSA reusable generator workflow. |
 
 ### NIST SSDF (SP 800-218)
@@ -65,8 +65,8 @@ Related: [NIST 800-53 mapping](NIST-800-53-mapping.md) · [Terraform/IaC](TERRAF
 | PO.3 toolchains | ✅ | Pinned, automated toolchain as code. |
 | PW.4 manage 3rd-party components | ✅ | Frozen lockfile, pinned provider/CLI, Dependabot, Trivy SCA, SBOM. |
 | PW.7 SAST | ✅ | Semgrep → SARIF. |
-| PW.8 test executable code | ✅ | Trivy (SCA/image/secret), tfsec+Checkov, hadolint, unit + eval gate. |
-| PW.9 secure defaults | ✅ | Checkov/tfsec baselines; least-privilege CI `permissions: {}`. |
+| PW.8 test executable code | ✅ | Trivy (SCA/image/secret), Trivy-config+Checkov, hadolint, unit + eval gate. |
+| PW.9 secure defaults | ✅ | Checkov/Trivy-config baselines; least-privilege CI `permissions: {}`. |
 | PS.2 release integrity | 🟡 | SLSA provenance attestation wired; cosign image/SBOM signing documented (planned). |
 | RV.1 identify vulns | ✅ | Continuous scanning + Dependabot. |
 | RV.2 remediate | 🟡 | Severity gating + Dependabot PRs; SLA in [SECURITY.md](../SECURITY.md). |

@@ -44,7 +44,7 @@ rate-limit (KV) → input guardrails → budget pre-charge (atomic D1)
 
 - **Runtime:** Cloudflare Workers · Workers AI (Llama 3) · AI Gateway · KV · D1 (SQLite)
 - **IaC:** **Terraform** (`cloudflare/cloudflare` v5) — Worker script + bindings, KV, D1, AI Gateway, custom domain, WAF rate-limit. Live resources are **adopted into Terraform** via declarative `import {}` blocks (wrangler-bootstrapped → Terraform-managed); remote state on R2/S3. See **[docs/TERRAFORM.md](docs/TERRAFORM.md)**.
-- **CI/CD:** **GitHub Actions** *and* **GitLab CI** (mirrored) — typecheck · `bun test` · esbuild · eval gate · tfsec · Checkov · Semgrep · Trivy · hadolint · Syft SBOM · gated `terraform apply`
+- **CI/CD:** **GitHub Actions** *and* **GitLab CI** (mirrored) — typecheck · `bun test` · esbuild · eval gate · Semgrep · Trivy (SCA+IaC+image) · Checkov · hadolint · Syft SBOM · SLSA provenance · gated `terraform apply`
 - **Containers:** multi-stage **Dockerfile** (reproducible build/CI toolchain) · **Trivy** image scan · **hadolint** · cosign-signed SBOM · SHA-pinned actions
 - **AI orchestration:** multi-model **ModelRouter** (primary → secondary → mock failover, reports the served model)
 - **Language:** TypeScript (Bun toolchain), no runtime framework
@@ -101,7 +101,7 @@ terraform init && terraform apply \
 
 ## Security & supply chain
 
-Dependencies are locked (`bun install --frozen-lockfile`); the Terraform CLI and provider are pinned. CI runs SAST (Semgrep), SCA + secret scanning (Trivy), and IaC misconfiguration scanning (tfsec + Checkov), uploading SARIF to GitHub code scanning. A CycloneDX **SBOM** is generated with Syft on every build. CI uses least-privilege, per-job `permissions:` and a narrowly **scoped Cloudflare API token**; production `terraform apply` is gated behind a protected GitHub Environment (separation of duties). See **[docs/NIST-800-53-mapping.md](docs/NIST-800-53-mapping.md)**.
+Dependencies are locked (`bun install --frozen-lockfile`); the Terraform CLI and provider are pinned. CI runs SAST (Semgrep), SCA + secret scanning (Trivy), and IaC misconfiguration scanning (Trivy config + Checkov), uploading SARIF to GitHub code scanning. A CycloneDX **SBOM** is generated with Syft on every build. CI uses least-privilege, per-job `permissions:` and a narrowly **scoped Cloudflare API token**; production `terraform apply` is gated behind a protected GitHub Environment (separation of duties). See **[docs/NIST-800-53-mapping.md](docs/NIST-800-53-mapping.md)**.
 
 ## Explicitly out of scope (and why)
 

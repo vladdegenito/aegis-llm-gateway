@@ -195,7 +195,7 @@
       <a href="#try">Try it</a>
       <a href="#components">Components</a>
       <a href="#standards">Standards</a>
-      <a href="https://github.com/burademirung/aegis-llm-gateway" target="_blank" rel="noopener">GitHub ↗</a>
+      <a href="https://github.com/vladdegenito/aegis-llm-gateway" target="_blank" rel="noopener">GitHub ↗</a>
     </nav>
     <div class="health" id="health"><span class="dot" id="hdot"></span><span id="htext">checking…</span></div>
   </div>
@@ -213,7 +213,7 @@
       <span class="tag">Guardrails in &amp; out</span>
       <span class="tag">Workers AI · <b>Llama 3</b></span>
       <span class="tag"><b>Terraform</b> IaC</span>
-      <span class="tag">tfsec · Semgrep · Trivy · SBOM</span>
+      <span class="tag">Semgrep · Trivy · Checkov · SBOM</span>
       <span class="tag"><b>NIST 800-53</b> mapped</span>
     </div>
   </div>
@@ -321,7 +321,7 @@
        KV (rate, cache)    D1 (ledger, audit, evals)
 
   provisioned by:  Terraform (Worker + bindings + KV + D1 + AI Gateway + DNS + WAF)
-  shipped by:      GitHub Actions → typecheck · tests · esbuild · tfsec/Checkov · Semgrep · Trivy · SBOM → gated terraform apply</pre>
+  shipped by:      GitHub Actions → typecheck · tests · esbuild · Semgrep · Trivy(SCA+IaC) · Checkov · hadolint · SBOM → gated terraform apply</pre>
       <div class="archgrid">
         <div class="archcard">
           <h3>Cloudflare runtime</h3>
@@ -346,7 +346,7 @@
         <div class="archcard">
           <h3>DevSecOps</h3>
           <ul>
-            <li>tfsec + Checkov — IaC scanning</li>
+            <li>Trivy config + Checkov — IaC scanning</li>
             <li>Semgrep (SAST) · Trivy (SCA)</li>
             <li>Syft SBOM + cosign signing</li>
             <li>Least-privilege scoped token</li>
@@ -405,7 +405,7 @@
         <div class="lane" style="margin-top:8px">
           <div class="node"><b>build</b><small>bun · tsc · test · esbuild · eval gate</small></div>
           <div class="arrow">→</div>
-          <div class="node danger"><b>scan</b><small>Semgrep · Trivy · tfsec · Checkov · hadolint</small></div>
+          <div class="node danger"><b>scan</b><small>Semgrep · Trivy · Checkov · hadolint</small></div>
           <div class="arrow">→</div>
           <div class="node"><b>attest</b><small>SBOM · SLSA provenance</small></div>
           <div class="arrow">→</div>
@@ -431,7 +431,7 @@
       <span><span class="bdg impl">Implemented</span> present in code</span>
       <span><span class="bdg part">Partial</span> real but incomplete</span>
       <span><span class="bdg plan">Planned</span> named cheap addition</span>
-      <span style="margin-left:auto"><a href="https://github.com/burademirung/aegis-llm-gateway/blob/main/docs/STANDARDS.md" target="_blank" rel="noopener">full mapping →</a></span>
+      <span style="margin-left:auto"><a href="https://github.com/vladdegenito/aegis-llm-gateway/blob/main/docs/STANDARDS.md" target="_blank" rel="noopener">full mapping →</a></span>
     </div>
 
     <div class="stdcat">AI / LLM security &amp; governance <span class="ct">// OWASP · NIST · MITRE</span></div>
@@ -448,7 +448,7 @@
       <div class="std"><div class="sh"><span class="sn">NIST SSDF (800-218)</span><span class="bdg impl">PW · RV</span></div><div class="sd">SAST (PW.7), SCA/IaC/container tests (PW.8), secure defaults (PW.9), continuous vuln ID (RV.1).</div><div class="sm">ci.yml · docker.yml</div></div>
       <div class="std"><div class="sh"><span class="sn">OpenSSF Scorecard</span><span class="bdg part">high</span></div><div class="sd">Token-Permissions, SAST, Dependency-Update, Dangerous-Workflow pass; full action SHA-pinning &amp; branch protection tracked.</div><div class="sm">permissions: {} · Dependabot</div></div>
       <div class="std"><div class="sh"><span class="sn">CIS Docker Benchmark</span><span class="bdg impl">4.x ✓</span></div><div class="sd">Non-root, minimal pinned base, no secrets, multi-stage, HEALTHCHECK, COPY-not-ADD. Base-by-digest planned.</div><div class="sm">Dockerfile · .hadolint.yaml</div></div>
-      <div class="std"><div class="sh"><span class="sn">Supply-chain scanning</span><span class="bdg impl">SBOM + 5 scanners</span></div><div class="sd">Syft SBOM, Semgrep (SAST), Trivy (SCA/image/secret), tfsec + Checkov (IaC), hadolint (Docker) → SARIF.</div><div class="sm">SARIF → code scanning</div></div>
+      <div class="std"><div class="sh"><span class="sn">Supply-chain scanning</span><span class="bdg impl">SBOM + 5 scanners</span></div><div class="sd">Syft SBOM, Semgrep (SAST), Trivy (SCA/image/secret/IaC), Checkov (IaC), hadolint (Docker) → SARIF.</div><div class="sm">SARIF → code scanning</div></div>
       <div class="std"><div class="sh"><span class="sn">Sigstore / cosign</span><span class="bdg plan">image signing</span></div><div class="sd">Keyless image + SBOM signing documented; provenance attestation already wired.</div><div class="sm">roadmap</div></div>
     </div>
 
@@ -475,7 +475,7 @@
     <span>
       Built by <b style="color:var(--text-0)">Vladimir Kamenev</b> · Senior DevOps &amp; AI Platform Engineer ·
       <a href="tel:+15123369618">512.336.9618</a> ·
-      <a href="https://github.com/burademirung/aegis-llm-gateway" target="_blank" rel="noopener">GitHub repo ↗</a>
+      <a href="https://github.com/vladdegenito/aegis-llm-gateway" target="_blank" rel="noopener">GitHub repo ↗</a>
     </span>
     <span class="mono" id="buildline">Cloudflare Workers · Terraform · GitHub Actions · demo gateway, no data retained</span>
   </div>

@@ -67,9 +67,11 @@ trivy_fs:
     - trivy fs --scanners vuln,secret,misconfig --severity HIGH,CRITICAL --exit-code 0 .
 
 iac_scan:
+  # Trivy config (maintained) instead of tfsec (EOL) — tfsec cannot parse
+  # Terraform 1.5 `import {}` blocks.
   stage: security
-  image: { name: aquasec/tfsec:latest, entrypoint: [""] }
-  script: [tfsec ${TF_ROOT}]
+  image: { name: aquasec/trivy:latest, entrypoint: [""] }
+  script: [trivy config ${TF_ROOT} --exit-code 0 --severity HIGH,CRITICAL]
   rules:
     - changes: [terraform/**/*]
 
