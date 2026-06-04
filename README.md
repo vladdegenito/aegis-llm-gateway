@@ -36,25 +36,32 @@ rate-limit (KV) → input guardrails → budget pre-charge (atomic D1)
 | Evals | Deterministic offline suite as a **CI regression gate**; per-request online eval (safety + latency SLO) |
 | Observability | KPIs (requests, tokens, spend, p95), budget burn-down, guardrail hits, eval score, live request log |
 | Rate limiting | Per-tenant KV window + per-IP Cloudflare WAF ruleset (Terraform) |
+| Multi-model routing | `ModelRouter` tries primary → secondary → mock, fails over on error, prices/logs the model that served |
+| Caching | Exact-match KV response cache (skips inference; real cache-hit metric) |
+| OpenAI compatibility | `POST /v1/chat/completions` returns a standard `chat.completion` (drop-in) |
 
 ## Stack
 
 - **Runtime:** Cloudflare Workers · Workers AI (Llama 3) · AI Gateway · KV · D1 (SQLite)
-- **IaC:** Terraform (`cloudflare/cloudflare` v5) — Worker script + bindings, KV, D1, AI Gateway, custom domain, WAF rate-limit
-- **CI/CD:** GitHub Actions — typecheck · `bun test` · esbuild · eval gate · tfsec · Checkov · Semgrep · Trivy · Syft SBOM · gated `terraform apply`
+- **IaC:** **Terraform** (`cloudflare/cloudflare` v5) — Worker script + bindings, KV, D1, AI Gateway, custom domain, WAF rate-limit. Live resources are **adopted into Terraform** via declarative `import {}` blocks (wrangler-bootstrapped → Terraform-managed); remote state on R2/S3. See **[docs/TERRAFORM.md](docs/TERRAFORM.md)**.
+- **CI/CD:** **GitHub Actions** *and* **GitLab CI** (mirrored) — typecheck · `bun test` · esbuild · eval gate · tfsec · Checkov · Semgrep · Trivy · hadolint · Syft SBOM · gated `terraform apply`
+- **Containers:** multi-stage **Dockerfile** (reproducible build/CI toolchain) · **Trivy** image scan · **hadolint** · cosign-signed SBOM · SHA-pinned actions
+- **AI orchestration:** multi-model **ModelRouter** (primary → secondary → mock failover, reports the served model)
 - **Language:** TypeScript (Bun toolchain), no runtime framework
 
 ## Repository layout
 
 ```
-src/            Worker: gateway pipeline, guardrails, budget, cost, storage, providers, router
+src/            Worker: gateway pipeline, guardrails, budget, cost, cache, storage, providers (ModelRouter), router
 public/         Single-file observability dashboard (served by the Worker)
-test/           Unit + pipeline tests (bun test) — run with zero Cloudflare access
+test/           Unit + pipeline tests (bun test) — 39 tests, run with zero Cloudflare access
 evals/          Offline-capable eval harness + dataset (CI regression gate)
-terraform/      Full infra as code (validated against the real v5 provider schema)
+terraform/      Full infra as code: resources + import.tf (adopt live infra) + backend.tf (remote state)
 migrations/     D1 schema + tenant seed
-.github/        ci.yml (build/test/scan) + deploy.yml (gated apply)
-docs/           NIST 800-53 mapping, deploy runbook, design spec
+.github/        ci.yml (build/test/scan) · deploy.yml (gated apply) · docker.yml (hadolint + Trivy image)
+.gitlab-ci.yml  Mirrored GitLab pipeline (SAST/Secret-Detection templates, managed TF state)
+Dockerfile      Multi-stage reproducible build/CI toolchain image (non-root, pinned)
+docs/           TERRAFORM.md · NIST 800-53 mapping · deploy runbook · design spec
 ```
 
 ## Run it locally

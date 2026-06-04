@@ -1,0 +1,12 @@
+# hadolint — Dockerfile linter config. https://github.com/hadolint/hadolint
+failure-threshold: warning
+trustedRegistries:
+  - docker.io
+  - gcr.io
+  - ghcr.io
+override:
+  error:
+    - DL3002 # do not run as root
+    - DL3025 # JSON notation for CMD/ENTRYPOINT
+ignored:
+  - DL3008 # apt versions unpinned in the throwaway tools stage (by design)

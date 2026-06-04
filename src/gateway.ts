@@ -132,9 +132,12 @@ export async function handleChat(
     );
   }
 
-  // 4. Inference (with fallback so a public link never dies).
+  // 4. Inference. The provider is typically a ModelRouter (primary → secondary →
+  // mock), so failover is handled inside it; the completion reports which model
+  // actually served. deps.fallback is a last-resort safety if even that throws.
   let text = "";
   let reported: { tokensIn?: number; tokensOut?: number } | undefined;
+  let servedModel = provider.model;
   let fallbackUsed = false;
   try {
     const out = await provider.complete([
@@ -143,20 +146,23 @@ export async function handleChat(
     ]);
     text = out.text;
     reported = out.usage;
+    servedModel = out.model ?? provider.model;
+    fallbackUsed = servedModel !== provider.model;
   } catch {
     if (deps.fallback) {
       fallbackUsed = true;
       const out = await deps.fallback.complete([{ role: "user", content: inGuard.redacted }]);
       text = out.text;
+      servedModel = out.model ?? deps.fallback.model;
     } else {
       await store.refund(tenant.id, estCost);
       return finalize(deps, tenant, { ...base, status: "error", httpStatus: 502 }, startedAt, []);
     }
   }
 
-  // 5. Reconcile real cost into the ledger.
+  // 5. Reconcile real cost into the ledger (priced by the model that served).
   const usage = reconcileUsage(reported, inGuard.redacted, text);
-  const actualCost = costUsd(provider.model, usage);
+  const actualCost = costUsd(servedModel, usage);
   await store.reconcile(tenant.id, estCost, actualCost);
 
   // 6. Output guardrails — redact any PII the model emitted.
@@ -180,6 +186,7 @@ export async function handleChat(
     ...base,
     status: "allowed",
     httpStatus: 200,
+    model: servedModel,
     response: outGuard.redacted,
     tokens: { prompt: usage.tokensIn, completion: usage.tokensOut, total: usage.tokensIn + usage.tokensOut },
     cost_usd: actualCost,
@@ -196,7 +203,7 @@ export async function handleChat(
     id,
     ts: startedAt,
     tenant: tenant.id,
-    model: provider.model,
+    model: servedModel,
     tokensIn: usage.tokensIn,
     tokensOut: usage.tokensOut,
     costUsd: actualCost,

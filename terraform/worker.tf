@@ -62,6 +62,11 @@ resource "cloudflare_workers_script" "aegis" {
     },
     {
       type = "plain_text"
+      name = "SECONDARY_MODEL"
+      text = var.secondary_model
+    },
+    {
+      type = "plain_text"
       name = "GATEWAY_ID"
       text = var.gateway_id
     },

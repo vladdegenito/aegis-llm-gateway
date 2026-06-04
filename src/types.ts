@@ -45,6 +45,8 @@ export interface LlmCompletion {
   text: string;
   /** Present when the provider reports real token usage; absent otherwise. */
   usage?: { tokensIn?: number; tokensOut?: number };
+  /** The model that actually served the response (set by the ModelRouter on failover). */
+  model?: string;
 }
 
 /** A persisted record of one gateway request (mirrors the D1 `requests` table). */

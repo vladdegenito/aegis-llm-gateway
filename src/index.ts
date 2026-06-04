@@ -3,7 +3,7 @@
 
 import dashboardHtml from "../public/index.html";
 import { handleChat } from "./gateway";
-import { MockProvider, WorkersAiProvider } from "./providers";
+import { ModelRouter, MockProvider, WorkersAiProvider } from "./providers";
 import { Store } from "./storage";
 import type { LlmProvider, Tenant } from "./types";
 
@@ -12,12 +12,26 @@ export interface Env {
   CACHE: KVNamespace;
   DB: D1Database;
   MODEL?: string;
+  SECONDARY_MODEL?: string;
   GATEWAY_ID?: string;
   PUBLIC_TENANT_KEY?: string;
   ENVIRONMENT?: string;
 }
 
 const DEFAULT_MODEL = "@cf/meta/llama-3.1-8b-instruct";
+const DEFAULT_SECONDARY = "@cf/meta/llama-3.1-8b-instruct-fp8";
+
+/** Build the model-routing chain: primary → secondary → deterministic mock. */
+function buildProvider(env: Env, model: string): LlmProvider {
+  const secondary = env.SECONDARY_MODEL || DEFAULT_SECONDARY;
+  if (!env.AI) return new MockProvider(model);
+  const chain: LlmProvider[] = [new WorkersAiProvider(env.AI, model, env.GATEWAY_ID || undefined)];
+  if (secondary && secondary !== model) {
+    chain.push(new WorkersAiProvider(env.AI, secondary, env.GATEWAY_ID || undefined));
+  }
+  chain.push(new MockProvider(model));
+  return new ModelRouter(chain);
+}
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -95,11 +109,7 @@ async function chat(env: Env, request: Request, mode: "public" | "auth"): Promis
   }
 
   const model = env.MODEL ?? DEFAULT_MODEL;
-  const primary: LlmProvider = env.AI
-    ? new WorkersAiProvider(env.AI, model, env.GATEWAY_ID)
-    : new MockProvider(model);
-
-  const result = await handleChat(deps(env, primary, model), tenant, prompt);
+  const result = await handleChat(deps(env, buildProvider(env, model), model), tenant, prompt);
 
   const headers: Record<string, string> = { "x-request-id": result.id };
   if (result.retry_after != null) headers["retry-after"] = String(result.retry_after);
@@ -123,8 +133,7 @@ async function openaiChat(env: Env, request: Request): Promise<Response> {
   if (!userMsg) return json({ error: { message: "no user message", type: "invalid_request_error" } }, 400);
 
   const model = body.model || env.MODEL || DEFAULT_MODEL;
-  const primary: LlmProvider = env.AI ? new WorkersAiProvider(env.AI, model, env.GATEWAY_ID) : new MockProvider(model);
-  const r = await handleChat(deps(env, primary, model), tenant, userMsg);
+  const r = await handleChat(deps(env, buildProvider(env, model), model), tenant, userMsg);
 
   if (r.status === "blocked")
     return json({ error: { message: `blocked by guardrail: ${r.guardrails.blocked_reason}`, type: "content_filter" } }, 200);

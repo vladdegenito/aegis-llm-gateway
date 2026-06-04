@@ -1,0 +1,23 @@
+# Keep the build context small and free of secrets/state.
+.git
+.github
+.gitlab-ci.yml
+node_modules
+dist
+.wrangler
+.terraform
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+.env
+.env.*
+.dev.vars
+.dev.vars.*
+*.pem
+*.key
+*.log
+.DS_Store
+coverage
+docs
+*.md

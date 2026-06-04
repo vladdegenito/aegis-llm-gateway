@@ -21,6 +21,7 @@
   "vars": {
     "ENVIRONMENT": "production",
     "MODEL": "@cf/meta/llama-3.1-8b-instruct",
+    "SECONDARY_MODEL": "@cf/meta/llama-3.1-8b-instruct-fp8",
     "GATEWAY_ID": "",
     "PUBLIC_TENANT_KEY": "aegis_pub_demo_key"
   }

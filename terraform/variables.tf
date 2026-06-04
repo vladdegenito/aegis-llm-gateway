@@ -23,8 +23,14 @@ variable "worker_name" {
 
 variable "model" {
   type        = string
-  description = "Default Workers AI model the gateway routes to."
+  description = "Default (primary) Workers AI model the gateway routes to."
   default     = "@cf/meta/llama-3.1-8b-instruct"
+}
+
+variable "secondary_model" {
+  type        = string
+  description = "Fallback model the ModelRouter fails over to on primary error."
+  default     = "@cf/meta/llama-3.1-8b-instruct-fp8"
 }
 
 variable "gateway_id" {

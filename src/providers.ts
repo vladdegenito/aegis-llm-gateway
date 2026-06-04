@@ -34,6 +34,35 @@ export class WorkersAiProvider implements LlmProvider {
   }
 }
 
+/**
+ * Routes a request across an ordered chain of providers, failing over to the next
+ * on error. This is the gateway's reliability + multi-model orchestration layer:
+ * e.g. [primary model, cheaper secondary model, deterministic mock]. The completion
+ * is stamped with the model that actually served, so cost/metering/logging stay
+ * accurate and the dashboard shows failovers. Never throws if the last provider
+ * (typically the mock) cannot fail.
+ */
+export class ModelRouter implements LlmProvider {
+  readonly model: string;
+  constructor(private providers: LlmProvider[]) {
+    if (providers.length === 0) throw new Error("ModelRouter needs at least one provider");
+    this.model = providers[0].model; // the "primary" model, for cache keys + comparison
+  }
+
+  async complete(messages: ChatMessage[]): Promise<LlmCompletion> {
+    let lastErr: unknown;
+    for (const p of this.providers) {
+      try {
+        const out = await p.complete(messages);
+        return { ...out, model: p.model };
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    throw lastErr;
+  }
+}
+
 /** Retry a thunk up to `retries` extra times with exponential backoff (50ms, 100ms…). */
 export async function withRetry<T>(fn: () => Promise<T>, retries: number): Promise<T> {
   let lastErr: unknown;

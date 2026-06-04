@@ -1,0 +1,114 @@
+# GitLab CI/CD — mirrors the GitHub Actions pipeline so the repo proves both.
+# test -> security -> infra -> deploy, with GitLab-native SAST/Secret-Detection,
+# GitLab-managed Terraform HTTP state, and a manually-gated apply.
+
+stages: [test, security, infra, deploy]
+
+# GitLab-managed security scanning (current canonical Jobs/ paths; the classic
+# Security/SAST.gitlab-ci.yml still resolves for back-compat).
+include:
+  - template: Jobs/SAST.gitlab-ci.yml
+  - template: Jobs/Secret-Detection.gitlab-ci.yml
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+variables:
+  TF_ROOT: ${CI_PROJECT_DIR}/terraform
+  TF_STATE_NAME: production
+  TF_ADDRESS: "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/terraform/state/${TF_STATE_NAME}"
+
+.bun:
+  image: oven/bun:1.2.18
+  cache:
+    key: { files: [bun.lock] }
+    paths: [.bun-cache/, node_modules/]
+  variables:
+    BUN_INSTALL_CACHE_DIR: ${CI_PROJECT_DIR}/.bun-cache
+  before_script:
+    - bun install --frozen-lockfile
+
+typecheck:
+  extends: .bun
+  stage: test
+  script: [bun run typecheck]
+
+unit_test:
+  extends: .bun
+  stage: test
+  script: [bun test]
+
+build:
+  extends: .bun
+  stage: test
+  script: [bun run build]
+  artifacts:
+    paths: [dist/]
+    expire_in: 1 day
+
+eval_gate:
+  extends: .bun
+  stage: test
+  needs: [build]
+  script: [bun run evals]
+
+# Re-stage GitLab's managed analyzers into `security`.
+semgrep-sast:
+  stage: security
+secret_detection:
+  stage: security
+
+trivy_fs:
+  stage: security
+  image: { name: aquasec/trivy:latest, entrypoint: [""] }
+  script:
+    - trivy fs --scanners vuln,secret,misconfig --severity HIGH,CRITICAL --exit-code 0 .
+
+iac_scan:
+  stage: security
+  image: { name: aquasec/tfsec:latest, entrypoint: [""] }
+  script: [tfsec ${TF_ROOT}]
+  rules:
+    - changes: [terraform/**/*]
+
+.terraform:
+  image: { name: hashicorp/terraform:1.9, entrypoint: [""] }
+  before_script:
+    - cd ${TF_ROOT}
+    - |
+      terraform init \
+        -backend-config=address=${TF_ADDRESS} \
+        -backend-config=lock_address=${TF_ADDRESS}/lock \
+        -backend-config=unlock_address=${TF_ADDRESS}/lock \
+        -backend-config=username=gitlab-ci-token \
+        -backend-config=password=${CI_JOB_TOKEN} \
+        -backend-config=lock_method=POST \
+        -backend-config=unlock_method=DELETE
+
+tf_plan:
+  extends: .terraform
+  stage: infra
+  script:
+    - terraform fmt -check -recursive
+    - terraform validate
+    - terraform plan -out=plan.cache
+  artifacts:
+    paths: [${TF_ROOT}/plan.cache]
+    expire_in: 1 week
+
+tf_apply:
+  extends: .terraform
+  stage: deploy
+  needs: [tf_plan]
+  environment: { name: production, url: https://aegis.draft-test.com }
+  script: [terraform apply -input=false plan.cache]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: manual
+
+# Note (interview talking point): GitLab removed its bundled Terraform templates
+# in 18.0 after HashiCorp's BUSL relicense; the modern GitLab-blessed path is the
+# OpenTofu CI/CD component + `gitlab-tofu`. Raw hashicorp/terraform jobs are shown
+# here for self-containment.

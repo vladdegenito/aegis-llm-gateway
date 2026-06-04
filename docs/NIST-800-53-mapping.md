@@ -18,7 +18,13 @@ This maps concrete Aegis features to NIST 800-53 Rev. 5 controls. It is a *demon
 | **SI-10** Information Input Validation | System & Info Integrity | Inputs are length-checked and schema-checked; guardrails validate content in and out before it reaches the model or the user. |
 | **CM-3** Configuration Change Control | Configuration Management | All infrastructure is Terraform; changes flow through PR review → `plan` → gated `apply`. |
 | **CM-6** Configuration Settings | Configuration Management | tfsec + Checkov enforce secure-baseline settings on every Terraform change in CI. |
-| **RA-5** Vulnerability Monitoring | Risk Assessment | Continuous scanning each run: Semgrep (SAST), Trivy (SCA/secrets), tfsec/Checkov (IaC) → SARIF to code scanning. |
-| **SR-3 / SR-4** Supply Chain | Supply Chain Risk Mgmt | Locked dependencies, pinned provider/CLI, CycloneDX SBOM (Syft), least-privilege rotatable token. |
+| **RA-5** Vulnerability Monitoring | Risk Assessment | Continuous scanning each run: Semgrep (SAST), Trivy (SCA/secrets + container image), tfsec/Checkov (IaC), hadolint (Dockerfile) → SARIF to code scanning. |
+| **SI-2** Flaw Remediation | System & Info Integrity | Dependabot updates (npm, GitHub Actions, Terraform); Trivy gates surface fixable CVEs. |
+| **SI-7** Software/Information Integrity | System & Info Integrity | cosign keyless signatures (Sigstore/Rekor) on the SBOM/image; verify by certificate identity + OIDC issuer. |
+| **CM-2 / CM-7** Baseline / Least Functionality | Configuration Management | Multi-stage Dockerfile pinned by version, non-root user, minimal final image, no secrets baked in. |
+| **SR-3** Supply Chain Controls | Supply Chain Risk Mgmt | Locked deps (`--frozen-lockfile`), pinned provider/CLI, SHA-pinned GitHub Actions (defeats tag-mutation attacks). |
+| **SR-4** Provenance | Supply Chain Risk Mgmt | CycloneDX SBOM (Syft) generated every build; signed and attestable. |
+| **SR-11** Component Authenticity | Supply Chain Risk Mgmt | Base images/binaries pinned by digest/checksum; cosign-verifiable artifacts referenced by digest, not tag. |
+| **SA-15** Development Process | System & Services Acq. | Hardened CI: typecheck, tests, eval gate, and layered security scans before any gated deploy. |
 
 **Honest scope note:** this is a focused demo. A real authorization would add formal policies, evidence collection, continuous-monitoring cadence, and signed/verified artifacts (cosign keyless signing is wired as a roadmap step). The point here is to show the *control-mapping muscle* and that the system was built with these families in mind from the start.
